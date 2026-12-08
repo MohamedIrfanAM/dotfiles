@@ -26,15 +26,29 @@
         "[{\"site\":\"https://nest.srv.media.net\",\"user_api_key\":\"${DISCOURSE_USER_API_KEY}\",\"user_api_client_id\":\"discourse-mcp\"}]"
       ]
     },
-    "grafana": {
-      "type": "http",
-      "url": "https://mowx-or-mcp-grafana.srv.media.net/mcp"
-    },
-    "mowx-sre": {
+    "mowx-all": {
       "type": "http",
       "url": "https://forge.pidp.reports.mn/servers/651e56df07e248a3a2fb009fabf9f75f/mcp",
       "headers": {
-        "Authorization": "Bearer ${CONTEXT_FORGE_TOKEN}"
+        "Authorization": "Bearer ${FORGE_MOWX_TOKEN}",
+        "x-jenkins-url": "${JENKINS_URL}",
+        "x-jenkins-username": "${JENKINS_USERNAME}",
+        "x-jenkins-password": "${JENKINS_API_TOKEN}"
+      }
+    },
+    "mowx-sre-all": {
+      "type": "http",
+      "url": "https://forge.pidp.reports.mn/servers/bec759c23f144410aa0224f5e50e1a00/mcp",
+      "headers": {
+        "Authorization": "Bearer ${FORGE_MOWX_SRE_TOKEN}"
+      }
+    },
+    "folio": {
+      "type": "http",
+      "url": "https://folio.srv.media.net/mcp",
+      "oauth": {
+        "clientId": "mowx_folio_cli_usw1",
+        "callbackPort": 8922
       }
     }
   }
