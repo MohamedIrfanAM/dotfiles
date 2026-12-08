@@ -57,6 +57,7 @@
         ]
       },
       "default_config_options": {
+        "effort": "high",
         "ultracode": false,
         "model": "opus",
         "mode": "auto"
@@ -71,6 +72,7 @@
     },
     "cursor": {
       "default_config_options": {
+        "optimize_for": "intelligence",
         "mode": "agent"
       },
       "type": "registry"
