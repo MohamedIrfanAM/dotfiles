@@ -31,6 +31,7 @@
       "url": "https://forge.pidp.reports.mn/servers/651e56df07e248a3a2fb009fabf9f75f/mcp",
       "headers": {
         "Authorization": "Bearer ${FORGE_MOWX_TOKEN}",
+        "Private-Token": "${GITLAB_TOKEN}",
         "x-jenkins-url": "${JENKINS_URL}",
         "x-jenkins-username": "${JENKINS_USERNAME}",
         "x-jenkins-password": "${JENKINS_API_TOKEN}"
