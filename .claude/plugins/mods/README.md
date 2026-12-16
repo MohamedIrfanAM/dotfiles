@@ -30,26 +30,26 @@ Easiest way: unzip the folder, open a Claude Code chat, drop the folder in and s
 
 To do it by hand, unzip the folder first, then type these at the Claude Code prompt in a terminal:
 
-1. Add the folder as a marketplace, using the path to the unzipped `benai-mods` folder:
+1. Add the folder as a marketplace, using the path to the `mods` folder:
 
    ```
-   /plugin marketplace add ~/Downloads/benai-mods
+   /plugin marketplace add ~/dotfiles/.claude/plugins/mods
    ```
 
-   On Windows the path looks like `C:\Users\you\Downloads\benai-mods`.
+   On Windows the path looks like `C:\Users\you\dotfiles\.claude\plugins\mods`.
 
 2. Install the mods you want, one line each. The names are the ones in the list above. To install all 9, paste this block:
 
    ```
-   /plugin install brain-dump@benai-mods
-   /plugin install helper-desk@benai-mods
-   /plugin install cache-clock@benai-mods
-   /plugin install handoff@benai-mods
-   /plugin install reflect@benai-mods
-   /plugin install chat-inventory@benai-mods
-   /plugin install screen-share@benai-mods
-   /plugin install replay-theater@benai-mods
-   /plugin install mods@benai-mods
+   /plugin install brain-dump@mods
+   /plugin install helper-desk@mods
+   /plugin install cache-clock@mods
+   /plugin install handoff@mods
+   /plugin install reflect@mods
+   /plugin install chat-inventory@mods
+   /plugin install screen-share@mods
+   /plugin install replay-theater@mods
+   /plugin install mods@mods
    ```
 
 3. In any chat that was already open, run:
@@ -64,7 +64,7 @@ Type `/mods` to open the Mods pane and switch each mod on or off in every chat.
 
 ## Updating from an older copy
 
-Unzip the new folder over the old one, then run `/plugin marketplace update benai-mods` and `/reload-plugins`.
+Unzip the new folder over the old one, then run `/plugin marketplace update mods` and `/reload-plugins`.
 
 ## If something does not work
 

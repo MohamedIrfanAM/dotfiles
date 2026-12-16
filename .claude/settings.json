@@ -116,16 +116,16 @@
     "pr": ""
   },
   "enabledPlugins": {
-    "helper-desk@benai-mods": true,
-    "cache-clock@benai-mods": true,
-    "chat-inventory@benai-mods": true,
-    "mods@benai-mods": true
+    "helper-desk@mods": true,
+    "cache-clock@mods": true,
+    "chat-inventory@mods": true,
+    "mods@mods": true
   },
   "extraKnownMarketplaces": {
-    "benai-mods": {
+    "mods": {
       "source": {
         "source": "directory",
-        "path": "/Users/irfan.m/dotfiles/.claude/plugins/benai-mods"
+        "path": "/Users/irfan.m/dotfiles/.claude/plugins/mods"
       }
     }
   }
