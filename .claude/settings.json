@@ -114,5 +114,19 @@
   "attribution": {
     "commit": "",
     "pr": ""
+  },
+  "enabledPlugins": {
+    "helper-desk@benai-mods": true,
+    "cache-clock@benai-mods": true,
+    "chat-inventory@benai-mods": true,
+    "mods@benai-mods": true
+  },
+  "extraKnownMarketplaces": {
+    "benai-mods": {
+      "source": {
+        "source": "directory",
+        "path": "/Users/irfan.m/dotfiles/.claude/plugins/benai-mods"
+      }
+    }
   }
 }
