@@ -44,6 +44,13 @@
         "Authorization": "Bearer ${FORGE_MOWX_SRE_TOKEN}"
       }
     },
+    "mowx-db": {
+      "type": "http",
+      "url": "https://forge.pidp.reports.mn/servers/a743329e8a014d72b33518021b3ea01a/mcp",
+      "headers": {
+        "Authorization": "Bearer ${FORGE_MOWX_TOKEN}"
+      }
+    },
     "folio": {
       "type": "http",
       "url": "https://folio.srv.media.net/mcp",
