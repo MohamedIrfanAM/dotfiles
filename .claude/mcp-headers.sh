@@ -42,6 +42,10 @@ case "$server" in
     need FORGE_MOWX_SRE_TOKEN
     emit Authorization "Bearer $FORGE_MOWX_SRE_TOKEN"
     ;;
+  youtrack)
+    need YOUTRACK_TOKEN
+    emit Authorization "Bearer $YOUTRACK_TOKEN"
+    ;;
   *)
     print -u2 "mcp-headers: unknown server '$server'"
     exit 1
