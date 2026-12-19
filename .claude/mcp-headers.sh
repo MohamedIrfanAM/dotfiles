@@ -27,12 +27,15 @@ emit() {
 
 case "$server" in
   mowx-all)
-    need FORGE_MOWX_TOKEN GITLAB_TOKEN JENKINS_URL JENKINS_USERNAME JENKINS_API_TOKEN
+    need FORGE_MOWX_TOKEN GITLAB_TOKEN JENKINS_URL JENKINS_USERNAME JENKINS_API_TOKEN \
+         KONOM_USER_EMAIL KONOM_TOKEN
     emit Authorization "Bearer $FORGE_MOWX_TOKEN" \
          Private-Token "$GITLAB_TOKEN" \
          x-jenkins-url "$JENKINS_URL" \
          x-jenkins-username "$JENKINS_USERNAME" \
-         x-jenkins-password "$JENKINS_API_TOKEN"
+         x-jenkins-password "$JENKINS_API_TOKEN" \
+         x-user-email "$KONOM_USER_EMAIL" \
+         x-konom-token "$KONOM_TOKEN"
     ;;
   mowx-db)
     need FORGE_MOWX_TOKEN
