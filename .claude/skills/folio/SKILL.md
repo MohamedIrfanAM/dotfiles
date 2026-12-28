@@ -1,13 +1,16 @@
 ---
 name: folio
-description: Write a self-contained HTML page (incident RCA or timeline, investigation, experiment readout, cost analysis, design, runbook, dashboard or tool), choose its Folio folder, and publish it to the team's Folio library with the folio MCP server. Use when the user asks for an HTML report, page or artifact, a write-up to share with the team, or to publish or update something in Folio.
+description: Write a self-contained HTML page (incident RCA or timeline, investigation, experiment readout, cost analysis, design, runbook, dashboard or tool), choose its Folio folder, and publish it to the team's Folio library with the Folio tools in the mowx-all MCP server. Use when the user asks for an HTML report, page or artifact, a write-up to share with the team, or to publish or update something in Folio.
 ---
 
 # Folio pages
 
 Folio is the team's library of HTML pages. Each page is one HTML file stored in GCS
 at `<folder>/<slug>.html` and listed on the Folio site. **You** write the page and
-**you** choose its folder; the `folio` MCP server only uploads what you send.
+**you** choose its folder; the Folio tools only upload what you send.
+
+The tools are in the `mowx-all` MCP server, with a `folio-` prefix and hyphens: `publish_page`
+below is `folio-publish-page`, `get_page` is `folio-get-page`, and so on.
 
 ## Workflow
 
@@ -171,5 +174,10 @@ HTML when you don't have the file.
 
 ## If the Folio tools aren't available
 
-Save the page locally and tell the user to connect the server: the "Publish from your
-agent" link on the Folio site shows the exact command.
+Save the page locally, then tell the user what to do:
+
+- The `mowx-all` server isn't connected: reconnect it (`/mcp` in Claude Code).
+- A tool says authorization is required: open `folio` in Forge and click Authorize. The button
+  is in step 3 of https://folio.srv.media.net/p/mowx/runbooks/using-context-forge-for-mowx
+- Forge is down: connect to Folio directly. The "Publish from your agent" link on the Folio site
+  shows the exact command.

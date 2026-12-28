@@ -38,14 +38,6 @@
       "type": "http",
       "url": "https://forge.pidp.reports.mn/servers/a743329e8a014d72b33518021b3ea01a/mcp",
       "headersHelper": "/Users/irfan.m/.claude/mcp-headers.sh mowx-db"
-    },
-    "folio": {
-      "type": "http",
-      "url": "https://folio.srv.media.net/mcp",
-      "oauth": {
-        "clientId": "mowx_folio_cli_usw1",
-        "callbackPort": 8922
-      }
     }
   }
 }
