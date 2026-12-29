@@ -75,11 +75,11 @@ const colors: ThemeColors = {
 
 const PLAIN: ThemeSetArgs = { colors }
 
-// Zed's ui_font_family and agent_ui_font_family are .ZedMono at 14pt; the buffer is JetBrains Mono.
+// Zed's ui_font_family and agent_ui_font_family are .ZedMono (14pt there, 13 here to read smaller in Desktop); the buffer is JetBrains Mono.
 const LOOK: ThemeSetArgs = {
   colors,
   style: {
-    Text: { fontFamily: ['mono'], fontSize: 14, lineHeight: 22 },
+    Text: { fontFamily: ['mono'], fontSize: 13, lineHeight: 20 },
     Heading: { fontFamily: ['mono'], fontWeight: 'semibold' },
     UserMessage: {
       backgroundColor: 'bg-user-message',
