@@ -1,7 +1,7 @@
 import type { EngineInterface, Register } from 'claude-code'
 import { claudeDirOf, findPaths, mkdirs, removeFile } from './platform'
 
-import type { BandPlan, Helper, HelperPhase, PlanStatus, Step, StepKind } from '../types'
+import type { Helper, HelperPhase, Step, StepKind } from '../types'
 import { connectorName, splitTool } from './connectors'
 
 const NAME = 'helper-desk'
@@ -13,9 +13,6 @@ const CLOCK = { plugin: 'helper-desk', key: 'clock' } as const
 const VIEW = { plugin: 'helper-desk', key: 'view' } as const
 const COST = { plugin: 'helper-desk', key: 'cost' } as const
 const OFF = { plugin: 'helper-desk', key: 'off' } as const
-const HIDDEN = { plugin: 'helper-desk', key: 'hidden' } as const
-const PLAN = { plugin: 'helper-desk', key: 'plan' } as const
-const SHIM = { plugin: 'helper-desk', key: 'shimmer' } as const
 
 const TICK_MS = 300
 const POLL_MS = 2000
@@ -35,10 +32,6 @@ const GOOD = '#16a34a'
 const BAD = '#dc2626'
 const WARN = '#eab308'
 const INK = '#1c1917'
-// The task bar is a purple gradient, light at the start and deep at the head (after Johnny's Savvy Progress).
-const P_LIGHT = '#c4b5fd'
-const P_MID = '#8b5cf6'
-const P_DEEP = '#6d28d9'
 // Quarter circles read clearly on desktop fonts and in the terminal.
 const SPIN = ['◐', '◓', '◑', '◒']
 const PULSE = ['●∙∙', '∙●∙', '∙∙●', '∙●∙']
@@ -459,7 +452,6 @@ async function setOff($: EngineInterface, value: boolean) {
     await $.ui.close({ id: PANE }).catch(() => undefined)
   }
   syncTimers($)
-  syncShimmer($)
 }
 
 const HIDE_KEY = `${NAME}:hidden`
@@ -476,12 +468,7 @@ async function readSwitch($: EngineInterface) {
     const json = await readSwitches($)
     const nowHidden = json[`${NAME}:hidden`] === true
     if (nowHidden && !hidden) await $.ui.close({ id: PANE }).catch(() => undefined)
-    if (nowHidden !== hidden) {
-      hidden = nowHidden
-      // The band reads this key, so a change redraws it.
-      await $.state.set(HIDDEN, hidden)
-      syncShimmer($)
-    }
+    hidden = nowHidden
     await setOff($, json[NAME] === false)
   } catch {
     // A broken file never turns the mod off.
@@ -500,8 +487,6 @@ async function setHidden($: EngineInterface, value: boolean) {
     await log($, `save hidden: ${String(err)}`)
   }
   hidden = value
-  await $.state.set(HIDDEN, hidden)
-  syncShimmer($)
   if (value) await $.ui.close({ id: PANE }).catch(() => undefined)
 }
 
@@ -520,247 +505,6 @@ async function checkOpen($: EngineInterface) {
 async function switchPoll($: EngineInterface) {
   await readSwitch($)
   await checkOpen($).catch(err => log($, `open request: ${String(err)}`))
-}
-
-// ---------- The plan: one list per chat, shared with chat-inventory through a file ----------
-
-const PLAN_TOOL = 'mcp__helper-desk__plan'
-const MIRRORED = new Set(['TodoWrite', 'TaskCreate', 'TaskUpdate'])
-const PLAN_PROMPT =
-  'Your to-do list is the mcp__helper-desk__plan tool (this app has no TodoWrite). The user watches it as a progress bar. ' +
-  'For any task that needs 2 or more steps or tool calls, call it first, before other tools, with every step in order and the first one in_progress. ' +
-  'Call it again with the full list each time a step finishes or a new one starts. Mark the last step completed before your final answer. ' +
-  'When you write a plan for the user to approve, save its steps with the tool too, all pending, so the plan shows in the bar and the Chat Inventory to-do list. ' +
-  'A step that launches subagents is one step. Skip it only for a one-line answer with no tool calls.'
-// Main-chat tool calls in a turn before the nudge to make a plan.
-const NUDGE_AFTER = 1
-// Tool calls since the last plan update before the nudge to tick it.
-const STALE_AFTER = 8
-const NUDGE_NEW =
-  'Helper Desk: you have no plan for this task yet. Call mcp__helper-desk__plan now with every step in order, so the user sees your progress.'
-const NUDGE_CONT =
-  'Helper Desk: the plan has not changed this turn. If this is a new task, call mcp__helper-desk__plan with its steps. If it carries on the last one, send the updated list.'
-const NUDGE_STALE =
-  'Helper Desk: the plan has not changed in a while. If a step finished, call mcp__helper-desk__plan with the full list now.'
-const STATUSES: readonly PlanStatus[] = ['pending', 'in_progress', 'completed']
-const SHIMMER_MS = 350
-// How long a finished plan stays at 100% before the band goes away.
-const DONE_HOLD_MS = 20_000
-const BAR_FALLBACK = 30
-
-type PlanStep = { text: string; status: PlanStatus; doneAt?: string; id?: string }
-type Plan = { title: string; steps: PlanStep[]; updatedAt: string }
-type StepIn = { text: string; status: PlanStatus; id?: string }
-
-let plan: Plan | null = null
-// True once every step is done; a list with work left in it starts the next plan.
-let planDone = false
-let planShown = false
-let shimmer: { cancel: () => void } | null = null
-let holdTimer: { cancel: () => void } | null = null
-let shimN = 0
-// The plan nudge: main-chat tool calls this turn, and whether a plan came in.
-let turnCalls = 0
-let turnPlanned = false
-let nudged = false
-let sincePlan = 0
-let staleNudged = false
-
-// A short reminder after a tool's result, read by the model only.
-function withNudge<R>(r: R): R {
-  turnCalls++
-  sincePlan++
-  const live = !!plan && !planDone && plan.steps.length > 0
-  let note: string | null = null
-  if (!turnPlanned && !nudged && turnCalls >= NUDGE_AFTER) {
-    nudged = true
-    note = live ? NUDGE_CONT : NUDGE_NEW
-  } else if (live && !staleNudged && sincePlan >= STALE_AFTER) {
-    staleNudged = true
-    note = NUDGE_STALE
-  }
-  if (!note || !r || typeof r !== 'object' || 'deny' in (r as object)) return r
-  const had = (r as { context?: readonly string[] }).context ?? []
-  return { ...r, context: [...had, note] }
-}
-let stateDirMade = false
-
-const planPath = () => `${claudeDir}/mods-state/plan-${sessionId}.json`
-const doneCount = (steps: { status: PlanStatus }[]) => steps.filter(st => st.status === 'completed').length
-const isStatus = (v: unknown): v is PlanStatus => typeof v === 'string' && (STATUSES as readonly string[]).includes(v)
-
-async function writePlan($: EngineInterface) {
-  if (!plan || !sessionId || !home) return
-  try {
-    if (!stateDirMade) {
-      await mkdirs($, `${claudeDirOf($)}/mods-state`)
-      stateDirMade = true
-    }
-    const body = {
-      title: plan.title,
-      steps: plan.steps.map(st => ({ text: st.text, status: st.status, ...(st.doneAt ? { doneAt: st.doneAt } : {}) })),
-      updatedAt: plan.updatedAt,
-    }
-    await $.fs.write(planPath(), `${JSON.stringify(body, null, 2)}\n`)
-  } catch (err) {
-    await log($, `write plan: ${String(err)}`)
-  }
-}
-
-async function drawPlan($: EngineInterface) {
-  const value: BandPlan | null = plan
-    ? { title: plan.title, steps: plan.steps.map(st => ({ text: st.text, status: st.status })), shown: planShown }
-    : null
-  await $.state.set(PLAN, value)
-  syncShimmer($)
-}
-
-/** The shimmer clock runs only while a shown plan has a step in progress. */
-function syncShimmer($: EngineInterface) {
-  const need = !off && !hidden && planShown && !!plan?.steps.some(st => st.status === 'in_progress')
-  if (need) {
-    shimmer ??= $.clock.every(SHIMMER_MS, () => {
-      shimN += 1
-      void $.state.set(SHIM, shimN).catch(() => undefined)
-    })
-  } else {
-    shimmer?.cancel()
-    shimmer = null
-  }
-}
-
-function say($: EngineInterface, text: string) {
-  try {
-    $.ui.toast(cut(text, 140))
-  } catch {
-    // A toast is only a hint.
-  }
-}
-
-/** Takes a whole new list, keeps done times, toasts what just finished, and saves. */
-async function applyPlan($: EngineInterface, title: string | undefined, incoming: StepIn[]) {
-  const now = new Date(await $.clock.now()).toISOString()
-  const allDone = incoming.length > 0 && incoming.every(st => st.status === 'completed')
-  // A list with work left in it after a finished plan is a new plan.
-  const fresh = !plan || (planDone && !allDone)
-  const old = fresh ? [] : plan!.steps
-  const used = new Set<number>()
-  const match = (st: StepIn) => {
-    const i = old.findIndex((o, k) => !used.has(k) && (st.id ? o.id === st.id : o.text === st.text))
-    if (i >= 0) used.add(i)
-    return i >= 0 ? old[i] : undefined
-  }
-  const justDone: string[] = []
-  const steps: PlanStep[] = incoming.map(st => {
-    const was = match(st)
-    const step: PlanStep = { text: st.text, status: st.status, ...(st.id ? { id: st.id } : {}) }
-    if (st.status === 'completed') {
-      step.doneAt = was?.status === 'completed' && was.doneAt ? was.doneAt : now
-      if (was?.status !== 'completed' && !fresh) justDone.push(st.text)
-    }
-    return step
-  })
-  const wasDone = planDone && !fresh
-  plan = { title: title?.trim() || (fresh ? 'Plan' : plan!.title), steps, updatedAt: now }
-  planDone = allDone
-  if (!steps.length) planShown = false
-  else if (allDone && !wasDone) {
-    planShown = true
-    say($, steps.length === 1 ? 'All steps done.' : `All ${steps.length} steps done.`)
-    holdTimer?.cancel()
-    holdTimer = $.clock.after(DONE_HOLD_MS, () => {
-      holdTimer = null
-      planShown = false
-      void drawPlan($).catch(err => log($, `hide plan: ${String(err)}`))
-    })
-  } else if (!allDone) {
-    planShown = true
-    holdTimer?.cancel()
-    holdTimer = null
-    if (justDone.length) say($, `Done: ${justDone.join(', ')}`)
-  }
-  await writePlan($)
-  await drawPlan($)
-}
-
-/** The plan tool's own call: check the input, save it, answer in one line. */
-async function planFromTool($: EngineInterface, args: Record<string, unknown>) {
-  const raw = args.steps
-  if (!Array.isArray(raw)) return 'Plan not saved: send steps as a list of { text, status }.'
-  const steps: StepIn[] = []
-  for (const st of raw as unknown[]) {
-    const o = (st && typeof st === 'object' ? st : {}) as Record<string, unknown>
-    const text = typeof o.text === 'string' ? oneLine(o.text) : ''
-    if (!text) return 'Plan not saved: every step needs its text.'
-    if (!isStatus(o.status)) return `Plan not saved: "${cut(text, 40)}" needs a status of pending, in_progress or completed.`
-    steps.push({ text, status: o.status })
-  }
-  await applyPlan($, typeof args.title === 'string' ? oneLine(args.title) : undefined, steps)
-  return `Plan saved: ${doneCount(steps)} of ${steps.length} steps done.`
-}
-
-/** TodoWrite, TaskCreate and TaskUpdate on the main chat feed the same plan. */
-async function mirror($: EngineInterface, tool: string, args: Record<string, unknown>, r: unknown) {
-  const res = (r as { result?: unknown; isError?: boolean; deny?: string } | undefined) ?? {}
-  if (res.deny || res.isError) return
-  if (tool === 'TodoWrite') {
-    const todos = Array.isArray(args.todos) ? (args.todos as unknown[]) : []
-    const steps: StepIn[] = []
-    for (const t of todos) {
-      const o = (t && typeof t === 'object' ? t : {}) as Record<string, unknown>
-      const text = typeof o.content === 'string' ? oneLine(o.content) : ''
-      if (text) steps.push({ text, status: isStatus(o.status) ? o.status : 'pending' })
-    }
-    await applyPlan($, undefined, steps)
-    return
-  }
-  const current: StepIn[] = plan && !planDone ? plan.steps.map(st => ({ text: st.text, status: st.status, ...(st.id ? { id: st.id } : {}) })) : []
-  if (tool === 'TaskCreate') {
-    const text = typeof args.subject === 'string' ? oneLine(args.subject) : ''
-    if (!text) return
-    const out = (res.result ?? {}) as { task?: { id?: unknown } }
-    const id = typeof out.task?.id === 'string' ? out.task.id : undefined
-    await applyPlan($, undefined, [...current, { text, status: 'pending', ...(id ? { id } : {}) }])
-    return
-  }
-  // TaskUpdate: find the task by its id; an unknown one with a subject joins the list.
-  const id = typeof args.taskId === 'string' ? args.taskId : ''
-  const all: StepIn[] = plan ? plan.steps.map(st => ({ text: st.text, status: st.status, ...(st.id ? { id: st.id } : {}) })) : []
-  const i = all.findIndex(st => st.id === id)
-  const subject = typeof args.subject === 'string' ? oneLine(args.subject) : ''
-  if (args.status === 'deleted') {
-    if (i >= 0) await applyPlan($, undefined, all.filter((_, k) => k !== i))
-    return
-  }
-  const status = isStatus(args.status) ? args.status : undefined
-  if (i < 0) {
-    if (subject) await applyPlan($, undefined, [...current, { text: subject, status: status ?? 'pending', id }])
-    return
-  }
-  all[i] = { ...all[i]!, ...(subject ? { text: subject } : {}), ...(status ? { status } : {}) }
-  await applyPlan($, undefined, all)
-}
-
-/** A reload or resume carries on with the plan this chat already saved. */
-async function loadPlan($: EngineInterface) {
-  if (plan || !sessionId || !home) return
-  try {
-    if (!(await $.fs.exists(planPath()))) return
-    const json = JSON.parse(String(await $.fs.read(planPath()))) as { title?: unknown; steps?: unknown; updatedAt?: unknown }
-    const steps: PlanStep[] = (Array.isArray(json.steps) ? (json.steps as Record<string, unknown>[]) : [])
-      .filter(st => st && typeof st.text === 'string' && isStatus(st.status))
-      .map(st => ({ text: String(st.text), status: st.status as PlanStatus, ...(typeof st.doneAt === 'string' ? { doneAt: st.doneAt } : {}) }))
-    plan = {
-      title: typeof json.title === 'string' && json.title ? json.title : 'Plan',
-      steps,
-      updatedAt: typeof json.updatedAt === 'string' ? json.updatedAt : '',
-    }
-    planDone = steps.length > 0 && steps.every(st => st.status === 'completed')
-    planShown = steps.length > 0 && !planDone
-    await drawPlan($)
-  } catch (err) {
-    await log($, `load plan: ${String(err)}`)
-  }
 }
 
 async function toggleIn($: EngineInterface, field: 'open' | 'folded', id: string) {
@@ -793,7 +537,6 @@ function barParts(phase: HelperPhase, w: number, tick: number, seat: number): [s
 
 // ---------- Sparkle bars: SVG for the desktop ----------
 
-const FONT = "-apple-system,BlinkMacSystemFont,'SF Pro Text','Segoe UI',sans-serif"
 const CELL = 3
 
 // Fixed noise, so the sparkles sit still between redraws and only their CSS twinkle moves.
@@ -801,19 +544,6 @@ const noise = (x: number, y: number) => {
   const v = Math.sin(x * 12.9898 + y * 78.233) * 43758.5453
   return v - Math.floor(v)
 }
-const xml = (s: string) => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c] ?? c)
-// A rough width of system UI text, enough to place the bar after the title.
-const textPx = (s: string, size: number) => [...s].reduce((n, ch) => n + (/[\s.,:;'|!il1()[\]]/.test(ch) ? 0.3 : /[A-Zmw@%]/.test(ch) ? 0.72 : 0.56) * size, 0)
-const fitPx = (s: string, size: number, max: number) => {
-  if (textPx(s, size) <= max) return s
-  let out = ''
-  for (const ch of s) {
-    if (textPx(`${out}${ch}…`, size) > max) break
-    out += ch
-  }
-  return `${out}…`
-}
-
 /** Twinkle classes s0 to s3, out of phase; `slow` for a finished bar. */
 const twinkleCss = (slow: boolean) =>
   `.s0,.s1,.s2,.s3{animation:tw ${slow ? 3.2 : 2.1}s ease-in-out infinite}` +
@@ -835,71 +565,6 @@ function sparkles(w: number, h: number, size: number, base: number, rise: number
     }
   }
   return out.join('')
-}
-
-/** A colour between `a` and `b`, both #rrggbb; `t` from 0 to 1. */
-function mix(a: string, b: string, t: number): string {
-  const at = (h: string, i: number) => parseInt(h.slice(1 + i * 2, 3 + i * 2), 16)
-  return `#${[0, 1, 2].map(i => Math.round(at(a, i) + (at(b, i) - at(a, i)) * t).toString(16).padStart(2, '0')).join('')}`
-}
-
-const BAND_H = 24
-const TRACK_H = 14
-
-/** The task bar above the prompt, one drawing: dot, title, purple gradient track, ticks, Tasks pill, percent. */
-function bandSvg(p: BandPlan, W: number): string {
-  const n = p.steps.length
-  const done = doneCount(p.steps)
-  const ratio = n ? done / n : 0
-  const title = fitPx(p.title, 13, Math.max(60, W * 0.35))
-  const percent = `${Math.round(ratio * 100)}%`
-  const barX = Math.round(14 + textPx(title, 13) + 12)
-  const barW = Math.max(60, W - barX - 44)
-  const y0 = (BAND_H - TRACK_H) / 2
-  const fillW = Math.round(barW * ratio)
-  // The step in progress glows softly from the fill to that step's end.
-  const live = p.steps.some(st => st.status === 'in_progress')
-  const liveW = live ? Math.round((barW * Math.min(n, done + 1)) / n) - fillW : 0
-  const ticks: string[] = []
-  for (let i = 1; i < n; i++) {
-    const x = Math.round((barW * i) / n)
-    if (x > fillW + 3) ticks.push(`<rect x="${x}" y="${TRACK_H / 2 - 4}" width="1.5" height="8" rx="0.75"/>`)
-  }
-  const label = `Tasks ${done}/${n}`
-  const pillW = Math.round(18 + label.length * 6.4)
-  const pillX = Math.max(0, Math.min(barW - pillW, fillW - pillW))
-  const finished = n > 0 && done === n
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${BAND_H}" viewBox="0 0 ${W} ${BAND_H}">
-<style>
-.tt{fill:#1f1f1f}.pc{fill:#6b6b6b}.k{fill:#ece9fb}.tk{fill:#c9c2f0}
-@media (prefers-color-scheme: dark){.tt{fill:#ececec}.pc{fill:#a3a3a3}.k{fill:#2a2640}.tk{fill:#4c4470}}
-${twinkleCss(finished)}
-.lv{animation:gl 1.6s ease-in-out infinite}@keyframes gl{0%,100%{opacity:.18}50%{opacity:.5}}
-.sh{animation:sw 2.6s linear infinite}@keyframes sw{from{transform:translateX(-70px)}to{transform:translateX(${fillW + 70}px)}}
-@media (prefers-reduced-motion: reduce){.s0,.s1,.s2,.s3,.lv,.sh{animation:none}}
-</style>
-<defs>
-<linearGradient id="hdb-g" x1="0" x2="1"><stop offset="0" stop-color="${P_LIGHT}"/><stop offset=".55" stop-color="${P_MID}"/><stop offset="1" stop-color="${P_DEEP}"/></linearGradient>
-<linearGradient id="hdb-s" x1="0" x2="1"><stop offset="0" stop-color="#fff" stop-opacity="0"/><stop offset=".5" stop-color="#fff" stop-opacity=".5"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient>
-<clipPath id="hdb-c"><rect width="${barW}" height="${TRACK_H}" rx="${TRACK_H / 2}"/></clipPath>
-<clipPath id="hdb-f"><rect width="${fillW}" height="${TRACK_H}"/></clipPath>
-</defs>
-<circle cx="5" cy="${BAND_H / 2}" r="4" fill="${P_DEEP}"/>
-<text class="tt" x="14" y="${BAND_H / 2 + 4.5}" font-family="${FONT}" font-size="13" font-weight="600">${xml(title)}</text>
-<g transform="translate(${barX},${y0})">
-<rect class="k" width="${barW}" height="${TRACK_H}" rx="${TRACK_H / 2}"/>
-<g clip-path="url(#hdb-c)">
-${liveW > 0 ? `<rect class="lv" x="${fillW}" width="${liveW}" height="${TRACK_H}" fill="${P_MID}"/>` : ''}
-${fillW > 0 ? `<rect width="${fillW}" height="${TRACK_H}" fill="url(#hdb-g)"/>` : ''}
-<g fill="#ffffff">${sparkles(fillW, TRACK_H, 1.6, 0.12, 0.4)}</g>
-${fillW > 0 && !finished ? `<g clip-path="url(#hdb-f)"><rect class="sh" width="70" height="${TRACK_H}" fill="url(#hdb-s)"/></g>` : ''}
-<g class="tk">${ticks.join('')}</g>
-</g>
-<rect x="${pillX}" width="${pillW}" height="${TRACK_H}" rx="${TRACK_H / 2}" fill="${P_DEEP}"/>
-<text x="${pillX + pillW / 2}" y="${TRACK_H / 2 + 4}" text-anchor="middle" font-family="${FONT}" font-size="11" font-weight="600" fill="#ffffff">${xml(label)}</text>
-</g>
-<text class="pc" x="${W - 4}" y="${BAND_H / 2 + 4.5}" text-anchor="end" font-family="${FONT}" font-size="12.5" font-variant-numeric="tabular-nums">${percent}</text>
-</svg>`
 }
 
 const CARD_BAR_H = 10
@@ -942,36 +607,8 @@ export const register: Register = on => {
     home = (await findPaths($)).home
     claudeDir = claudeDirOf($)
     sessionId = await $.session.id().catch(() => '')
-    await $.command.register({ name: 'helpers', description: 'Show the Helper Desk: the task progress bar and one live card per subagent', immediate: true })
-    await $.tool.register({
-      name: 'plan',
-      description:
-        'Save the plan for the job in front of you: the steps in order, each pending, in_progress or completed. ' +
-        'It draws a progress bar above the prompt for the user. Send the whole list every time, like TodoWrite.',
-      inputSchema: {
-        type: 'object',
-        properties: {
-          title: { type: 'string', description: 'A short name for the job, a few words.' },
-          steps: {
-            type: 'array',
-            description: 'Every step, in order.',
-            items: {
-              type: 'object',
-              properties: {
-                text: { type: 'string', description: 'The step in a few plain words.' },
-                status: { type: 'string', enum: ['pending', 'in_progress', 'completed'] },
-              },
-              required: ['text', 'status'],
-            },
-          },
-        },
-        required: ['steps'],
-      },
-      // In front, not behind ToolSearch: a hidden tool never gets called.
-      isDeferred: false,
-    }).catch(err => log($, `register plan tool: ${String(err)}`))
+    await $.command.register({ name: 'helpers', description: 'Show the Helper Desk: one live card per subagent', immediate: true })
     await readSwitch($)
-    await loadPlan($)
     switcher ??= $.clock.every(SWITCH_MS, () => {
       void switchPoll($).catch(err => log($, `switch: ${String(err)}`))
     })
@@ -1006,15 +643,6 @@ export const register: Register = on => {
     return { element: e.element }
   })
 
-  // ✕ on the task bar hides it until the plan changes again.
-  on('ui.press', { plugin: NAME, element: 'plan-dismiss' }, async ($, e) => {
-    planShown = false
-    holdTimer?.cancel()
-    holdTimer = null
-    await drawPlan($).catch(err => log($, `dismiss plan: ${String(err)}`))
-    return { element: e.element }
-  })
-
   on('ui.press', { plugin: NAME }, async ($, e, next) => {
     if (off) return next(e)
     if (e.element.startsWith('steps-')) {
@@ -1045,51 +673,8 @@ export const register: Register = on => {
     const tool = e.tool as string
     const args = e as unknown as Record<string, unknown>
     const id = e.agentId
-    if (tool === PLAN_TOOL) {
-      if (off) return { result: `${TITLE} is off, so no plan was saved. Carry on without it.` } as never
-      if (id) return { result: 'Only the main chat keeps a plan. Carry on with your task.' } as never
-      let said = 'Plan not saved: something went wrong. Carry on.'
-      try {
-        said = await planFromTool($, args)
-      } catch (err) {
-        await log($, `plan: ${String(err)}`)
-      }
-      turnPlanned = true
-      sincePlan = 0
-      staleNudged = false
-      return { result: said } as never
-    }
-    if (off) return next(e)
-    if (id) {
-      void noteTool($, id, describe(tool, args)).catch(err => log($, `tool: ${String(err)}`))
-      return next(e)
-    }
-    if (MIRRORED.has(tool)) {
-      const r = await next(e)
-      turnPlanned = true
-      sincePlan = 0
-      void mirror($, tool, args, r).catch(err => log($, `mirror ${tool}: ${String(err)}`))
-      return r
-    }
-    const r = await next(e)
-    return withNudge(r)
-  })
-
-  // A new prompt is a new task: the plan nudge counts from zero.
-  on('prompt.submit', async ($, e, next) => {
-    turnCalls = 0
-    turnPlanned = false
-    nudged = false
-    sincePlan = 0
-    staleNudged = false
+    if (id && !off) void noteTool($, id, describe(tool, args)).catch(err => log($, `tool: ${String(err)}`))
     return next(e)
-  })
-
-  // A short system-prompt section, only while the mod is on.
-  on('prompt.compose', async ($, e, next) => {
-    const r = await next(e)
-    if (off || e.traits.includes('teammate') || e.traits.includes('bare')) return r
-    return { sections: [...r.sections, { id: 'helper-desk:plan', text: PLAN_PROMPT, scope: 'session' as const }] }
   })
 
   // Each model request of a helper: its model, effort and token counts.
@@ -1331,88 +916,6 @@ export const register: Register = on => {
         {group('running', 'Running', running, GOOD, '#ffffff')}
         {group('finished', 'Finished', finished, WARN, INK)}
         {group('stopped', 'Stopped', stopped, BAD, '#ffffff')}
-      </Box>
-    )
-  })
-
-  // The task bar above the prompt: it moves each time a to-do or plan step is marked done.
-  on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
-    if (off || e.props.hasSurvey) return next(e)
-    const { value: isOff = false } = await $.state.get(OFF)
-    const { value: isHidden = false } = await $.state.get(HIDDEN)
-    const { value: p = null } = await $.state.get(PLAN)
-    if (isOff || isHidden || hidden || !p || !p.shown || !p.steps.length) return next(e)
-    // The other mods' bands draw above this one. Claude Code's own placeholder is never nested.
-    const drawn = await Promise.resolve(next(e)).catch(() => null)
-    const rest = drawn && typeof drawn === 'object' && (drawn as { type?: string }).type !== 'engine' ? drawn : null
-    const els = $.ui.resolve(e)
-    const { Box, Text, Button } = els
-    const cols = typeof e.props.bodyColumns === 'number' && e.props.bodyColumns > 0 ? Math.floor(e.props.bodyColumns) : 0
-    const n = p.steps.length
-    const done = doneCount(p.steps)
-    const pct = `${Math.round((done / n) * 100)}%`
-    const label = `Tasks ${done}/${n}`
-    const now = p.steps.find(st => st.status === 'in_progress')
-    const nextUp = p.steps.find(st => st.status === 'pending')
-    const line = now ? `Now: ${now.text}` : done === n ? 'All steps done' : nextUp ? `Next: ${nextUp.text}` : ''
-    const dismiss = <Button key="plan-dismiss" label="✕" plain dimColor role="dismiss" onPress={() => undefined} />
-
-    let row: unknown
-    let w: number
-    if (e.surface !== 'terminal' && 'Svg' in els) {
-      const { Svg } = els
-      // About 8 CSS pixels a column; the rest is the dismiss button and its gap.
-      const px = Math.max(180, Math.min(1600, (cols || 100) * 8 - 56))
-      w = cols || BAR_FALLBACK
-      row = (
-        <Box key="plan-row" flexDirection="row" alignItems="center" gap={1}>
-          <Svg key="plan-svg" source={bandSvg(p, px)} alt={`${p.title}: ${label}, ${pct}`} width={px} height={BAND_H} />
-          {dismiss}
-        </Box>
-      )
-    } else {
-      // The terminal: dot, title, a gradient of blocks, the step in progress shimmering, count, percent.
-      const { value: tick = 0 } = await $.state.get(SHIM)
-      w = cols || BAR_FALLBACK
-      const titleW = Math.max(6, Math.min(28, p.title.length, Math.floor(w / 3)))
-      const barW = Math.max(6, w - titleW - label.length - pct.length - 10)
-      const fillC = Math.round((barW * done) / n)
-      const liveC = now ? Math.max(0, Math.round((barW * Math.min(n, done + 1)) / n) - fillC) : 0
-      const cells = Array.from({ length: fillC }, (_, i) => mix(P_LIGHT, P_DEEP, fillC > 1 ? i / (fillC - 1) : 1))
-      row = (
-        <Box key="plan-row" flexDirection="row" gap={1} width={w}>
-          <Text color={P_DEEP}>●</Text>
-          <Box width={titleW} flexShrink={0}>
-            <Text bold wrap="truncate-end">
-              {cut(p.title, titleW)}
-            </Text>
-          </Box>
-          <Text key="plan-bar">
-            {cells.map((c, i) => (
-              <Text key={`f-${i}`} color={c}>
-                █
-              </Text>
-            ))}
-            {liveC ? <Text color={tick % 2 ? P_MID : P_LIGHT}>{'▓'.repeat(liveC)}</Text> : null}
-            <Text dimColor>{'░'.repeat(Math.max(0, barW - fillC - liveC))}</Text>
-          </Text>
-          <Text bold color={P_MID}>{label}</Text>
-          <Text dimColor>{pct}</Text>
-          {dismiss}
-        </Box>
-      )
-    }
-    return (
-      <Box flexDirection="column">
-        {rest as never}
-        <Box key="plan-band" flexDirection="column">
-          {row as never}
-          {line ? (
-            <Text key="plan-now" dimColor wrap="truncate-end">
-              {cut(line, w)}
-            </Text>
-          ) : null}
-        </Box>
       </Box>
     )
   })

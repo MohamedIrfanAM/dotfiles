@@ -78,26 +78,6 @@ function rig(on: On, files: Record<string, string>) {
   return { agents, statuses, opened, closed, ran, clock, toasts }
 }
 
-/** What the band says: the drawing's alt text on desktop, every text in the terminal. */
-async function bandSays(v: { find: (q: object) => Promise<unknown>; findAll: (q: object) => Promise<unknown[]> }, surface: 'desktop' | 'terminal') {
-  if (surface === 'desktop') {
-    const svg = (await v.find({ type: 'Svg' })) as { props: { alt?: string } } | undefined
-    return svg ? String(svg.props.alt) : ''
-  }
-  return ((await v.findAll({ type: 'Text' })) as { text: string }[]).map(t => t.text).join(' ')
-}
-
-const bandProps = (bodyColumns = 40) => ({ isWorking: true, hasSurvey: false, maxRows: 20, bodyColumns, scroll: {}, view: {} }) as never
-
-/** The plan file this chat writes, whatever the home. */
-const planFile = (files: Record<string, string>) => Object.keys(files).find(k => k.endsWith('/.claude/mods-state/plan-sess1.json'))
-
-const steps4 = (done: number, live: boolean) =>
-  ['Read the brief', 'Draft the outline', 'Build the slides', 'Check the deck'].map((text, i) => ({
-    text,
-    status: i < done ? 'completed' : i === done && live ? 'in_progress' : 'pending',
-  }))
-
 const props = (bodyColumns = 60) =>
   ({ title: 'Helpers', isFocused: false, bodyColumns, placement: 'dock', scroll: {}, view: {} }) as never
 
@@ -380,149 +360,23 @@ for (const surface of ['desktop', 'terminal'] as const) {
     expect(await v.find({ text: /Build the landing page/ }), 'the card draws').toBeDefined()
   })
 
-  test(`the plan tool writes the plan file and draws "2 of 4" (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
-    const files: Record<string, string> = {}
-    const { clock, ran } = rig(on, files)
-    await $.session.start({ source: 'startup', cwd: '/Users/test/vault', surface, isInteractive: true } as never)
-    const callTool = $.tool.call as unknown as (input: unknown) => Promise<{ result?: unknown }>
-    const said = await callTool({ tool: 'mcp__helper-desk__plan', tool_use_id: 'p1', title: 'Make the deck', steps: steps4(2, true) })
-    await clock.settle()
-    expect(String(said.result), 'tool answer').toBe('Plan saved: 2 of 4 steps done.')
-    const path = planFile(files)
-    expect(path, 'plan file written').toBeDefined()
-    expect(ran.some(a => a[0] === 'mkdir' && String(a[a.length - 1]).endsWith('/.claude/mods-state')), 'state folder made').toBe(true)
-    const saved = JSON.parse(files[path!]!) as { title: string; steps: { text: string; status: string; doneAt?: string }[]; updatedAt: string }
-    expect(saved.title, 'title saved').toBe('Make the deck')
-    expect(saved.steps.map(st => st.status), 'statuses saved').toEqual(['completed', 'completed', 'in_progress', 'pending'])
-    expect(typeof saved.steps[0]!.doneAt, 'done steps carry a time').toBe('string')
-    expect(typeof saved.updatedAt, 'updatedAt').toBe('string')
-
-    const v = await $.ui.mount({ plugin: 'helper-desk', surface, component: 'AbovePrompt', props: bandProps(80) })
-    const says = await bandSays(v, surface)
-    expect(says, 'plan title').toContain('Make the deck')
-    expect(says, 'count').toContain('Tasks 2/4')
-    expect(says, 'percent').toContain('50%')
-    expect(await v.find({ type: 'Text', text: /^Now: Build the slides$/ }), 'current step under the bar').toBeDefined()
-    if (surface === 'desktop') {
-      const svg = String((await v.find({ type: 'Svg' }))!.props.source)
-      expect(svg, 'purple gradient').toContain('#6d28d9')
-      expect(svg, 'sparkles twinkle').toContain('@keyframes tw')
-      expect(svg, 'the step in progress glows').toContain('class="lv"')
-    } else {
-      const cells = await v.findAll({ text: /^█$/ })
-      expect(cells, 'half the bar is filled').toHaveLength(23)
-      expect(cells[0]!.props.color, 'light purple at the start').toBe('#c4b5fd')
-      expect(cells[22]!.props.color, 'deep purple at the head').toBe('#6d28d9')
-      const live1 = String((await v.find({ text: /^▓+$/ }))!.props.color)
-      await clock.advance(360)
-      const live2 = String((await v.find({ text: /^▓+$/ }))!.props.color)
-      expect(live1 !== live2, 'the step in progress shimmers').toBe(true)
-    }
-
-    // The bar follows the plan, not subagents: a running subagent adds nothing to it.
-    await $.agent.spawn({ tool_use_id: 's1', prompt: 'x', description: 'Build the slides', subagentType: 'general-purpose' } as never)
-    await clock.settle()
-    expect(await v.find({ text: /subagent/i }), 'no subagent line').toBeUndefined()
-
-    // The ✕ hides the bar; the next plan update brings it back.
-    await v.press({ key: 'plan-dismiss' })
-    expect(await v.find({ key: 'plan-band' }), 'dismissed').toBeUndefined()
-    await callTool({ tool: 'mcp__helper-desk__plan', tool_use_id: 'p2', title: 'Make the deck', steps: steps4(3, true) })
-    await clock.settle()
-    expect(await bandSays(v, surface), 'back on the next update').toContain('Tasks 3/4')
-  })
-
-  test(`a TodoWrite call on the main chat is mirrored into the plan (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
-    const files: Record<string, string> = {}
-    const { clock } = rig(on, files)
-    await $.session.start({ source: 'startup', cwd: '/Users/test/vault', surface, isInteractive: true } as never)
-    const callTool = $.tool.call as unknown as (input: unknown) => Promise<unknown>
-    const todos = [
-      { content: 'Pull the numbers', status: 'completed', activeForm: 'Pulling the numbers' },
-      { content: 'Write the summary', status: 'in_progress', activeForm: 'Writing the summary' },
-      { content: 'Send the link', status: 'pending', activeForm: 'Sending the link' },
-    ]
-    // A subagent's list is its own: it stays out of the plan.
-    await callTool({ tool: 'TodoWrite', tool_use_id: 't0', todos, agentId: 'agent-x' })
-    await clock.settle()
-    expect(planFile(files), 'no plan from a subagent').toBeUndefined()
-
-    await callTool({ tool: 'TodoWrite', tool_use_id: 't1', todos })
-    await clock.settle()
-    const saved = JSON.parse(files[planFile(files)!]!) as { steps: { text: string; status: string }[] }
-    expect(saved.steps.map(st => st.text), 'todos mirrored').toEqual(['Pull the numbers', 'Write the summary', 'Send the link'])
-    const v = await $.ui.mount({ plugin: 'helper-desk', surface, component: 'AbovePrompt', props: bandProps() })
-    expect(await bandSays(v, surface), 'band from TodoWrite').toContain('Tasks 1/3')
-    expect(await v.find({ type: 'Text', text: /^Now: Write the summary$/ }), 'current todo').toBeDefined()
-  })
-
-  test(`a step finishing raises a toast, and a finished plan holds 20 s then hides (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
+  test(`no task bar, plan tool or reminder: only the subagent pane (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
+    specs = []
     const { clock, toasts } = rig(on, {})
     await $.session.start({ source: 'startup', cwd: '/Users/test/vault', surface, isInteractive: true } as never)
-    const callTool = $.tool.call as unknown as (input: unknown) => Promise<unknown>
-    const plan = (steps: unknown, n: number) => callTool({ tool: 'mcp__helper-desk__plan', tool_use_id: `p${n}`, title: 'Make the deck', steps })
-    await plan(steps4(1, true), 1)
     await clock.settle()
-    expect(toasts, 'no toast for steps already done in a new plan').toHaveLength(0)
-    await plan(steps4(2, true), 2)
+    expect(specs, 'registers no tool').toHaveLength(0)
+
+    const callTool = $.tool.call as unknown as (input: unknown) => Promise<{ context?: string[] }>
+    const r = await callTool({ tool: 'Bash', tool_use_id: 'b1', command: 'ls' })
+    expect(r.context ?? [], 'adds no reminder to a tool result').toHaveLength(0)
+    await callTool({ tool: 'TodoWrite', tool_use_id: 't1', todos: [{ content: 'Pull the numbers', status: 'in_progress', activeForm: 'Pulling' }] })
     await clock.settle()
-    expect(toasts, 'the step that finished').toEqual(['Done: Draft the outline'])
+    expect(toasts, 'no toasts').toHaveLength(0)
 
-    await plan(steps4(4, false), 3)
-    await clock.settle()
-    expect(toasts[toasts.length - 1], 'whole plan done').toBe('All 4 steps done.')
-    const v = await $.ui.mount({ plugin: 'helper-desk', surface, component: 'AbovePrompt', props: bandProps() })
-    expect(await bandSays(v, surface), 'held at 100%').toContain('100%')
-    await clock.advance(19_000)
-    expect(await v.find({ key: 'plan-band' }), 'still there before 20 s').toBeDefined()
-    await clock.advance(1_500)
-    expect(await v.find({ key: 'plan-band' }), 'gone after 20 s').toBeUndefined()
-
-    // A new plan brings the band back.
-    await plan(steps4(0, true), 4)
-    await clock.settle()
-    expect(await bandSays(v, surface), 'new plan shows').toContain('Tasks 0/4')
-  })
-
-  test(`off or hidden: the band draws nothing of its own (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
-    const files: Record<string, string> = {}
-    const { clock } = rig(on, files)
-    await $.session.start({ source: 'startup', cwd: '/Users/test/vault', surface, isInteractive: true } as never)
-    const callTool = $.tool.call as unknown as (input: unknown) => Promise<{ result?: unknown }>
-    await callTool({ tool: 'mcp__helper-desk__plan', tool_use_id: 'p1', steps: steps4(1, true) })
-    await clock.settle()
-    const v = await $.ui.mount({ plugin: 'helper-desk', surface, component: 'AbovePrompt', props: bandProps() })
-    expect(await v.find({ key: 'plan-band' }), 'drawn while on').toBeDefined()
-
-    files['*/.claude/mods/switches.json'] = JSON.stringify({ 'helper-desk:hidden': true })
-    await clock.advance(3_100)
-    expect(await v.find({ key: 'plan-band' }), 'hidden: no band').toBeUndefined()
-
-    files['*/.claude/mods/switches.json'] = JSON.stringify({ 'helper-desk': false })
-    await clock.advance(3_100)
-    expect(await v.find({ key: 'plan-band' }), 'off: no band').toBeUndefined()
-    expect(await v.find({ text: /Tasks|steps/ }), 'off: nothing of its own').toBeUndefined()
-    const said = await callTool({ tool: 'mcp__helper-desk__plan', tool_use_id: 'p2', steps: steps4(2, true) })
-    expect(String(said.result), 'the tool says it is off').toContain('off')
+    const bandProps = { isWorking: true, hasSurvey: false, maxRows: 20, bodyColumns: 80, scroll: {}, view: {} } as never
+    const v = await $.ui.mount({ plugin: 'helper-desk', surface, component: 'AbovePrompt', props: bandProps })
+    expect(await v.find({ type: 'Svg' }), 'no bar').toBeUndefined()
+    expect(await v.find({ type: 'Text' }), 'no text above the prompt').toBeUndefined()
   })
 }
-
-test('the plan tool sits in front, and work without a plan gets one nudge', { timeoutMs: 30000 }, async ($, on) => {
-  specs = []
-  const files: Record<string, string> = {}
-  const { clock } = rig(on, files)
-  await $.session.start({ source: 'startup', cwd: '/Users/test/vault', surface: 'desktop', isInteractive: true } as never)
-  await clock.settle()
-  expect(specs[0]?.isDeferred, 'not behind ToolSearch').toBe(false)
-
-  const callTool = $.tool.call as unknown as (input: unknown) => Promise<{ result?: unknown; context?: string[] }>
-  const first = await callTool({ tool: 'Bash', tool_use_id: 'b1', command: 'ls' })
-  expect((first.context ?? []).join(' '), 'no plan yet: nudge').toContain('mcp__helper-desk__plan')
-  const second = await callTool({ tool: 'Bash', tool_use_id: 'b2', command: 'ls' })
-  expect(second.context ?? [], 'only once a turn').toHaveLength(0)
-
-  await callTool({ tool: 'mcp__helper-desk__plan', tool_use_id: 'p1', steps: steps4(0, true) })
-  const after = await callTool({ tool: 'Read', tool_use_id: 'r1', file_path: '/x' })
-  expect(after.context ?? [], 'plan made: quiet').toHaveLength(0)
-  expect(planFile(files), 'plan file written for Chat Inventory').toBeDefined()
-})

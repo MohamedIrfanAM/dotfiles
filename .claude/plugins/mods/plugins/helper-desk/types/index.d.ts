@@ -41,16 +41,6 @@ export type Helper = {
   hue: number
 }
 
-export type PlanStatus = 'pending' | 'in_progress' | 'completed'
-
-/** What the plan band draws: the chat's plan, and whether the band shows it now. */
-export type BandPlan = {
-  title: string
-  steps: { text: string; status: PlanStatus }[]
-  /** False once a finished plan has held at 100% for 20 s, or for an empty list. */
-  shown: boolean
-}
-
 declare module 'claude-code' {
   interface PluginState {
     'helper-desk': {
@@ -63,12 +53,6 @@ declare module 'claude-code' {
       cost: { usd: number | null }
       /** True while switches.json turns the mod off. */
       off: boolean
-      /** True while switches.json hides the band and the pane ("helper-desk:hidden"). */
-      hidden: boolean
-      /** The plan the band draws; null before the first plan. */
-      plan: BandPlan | null
-      /** Shimmer tick for the step in progress; it counts only while one is in progress. */
-      shimmer: number
     }
   }
 }

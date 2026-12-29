@@ -7,7 +7,7 @@ Nine small add-ons for Claude Code. Each one changes what you see or adds a help
 The list is in video order. The number is the mod's number in the video.
 
 1. **brain-dump**: catches a long, loose prompt before it is sent, asks 2 or 3 questions on gaps or clashes, then fills the prompt box with a four-part prompt (the job, the why, the guardrails, done means).
-2. **helper-desk**: a purple task bar above the prompt that fills as Claude ticks off its to-do list, plus a side pane with one live card and one progress bar per subagent.
+2. **helper-desk**: a side pane with one live card and one progress bar per subagent.
 3. **cache-clock**: counts down above the prompt until the chat's cache goes cold, says how long the cache is (as Anthropic's last reply set it), and has a Keep warm button.
 4. **handoff**: when a chat gets very long, writes a handoff prompt and starts a fresh chat with it.
 5. **reflect**: when you correct Claude, offers to save the fix as a lasting rule.
