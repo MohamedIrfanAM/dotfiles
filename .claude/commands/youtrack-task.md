@@ -50,10 +50,16 @@ A. Terraform changes in terraform/mnet/gcp-oregon/storage-notification/main.tf (
    (e.g. Type = Task); ask me if a required field has no obvious value. Always also set:
    - **Stage:** `Incoming`
    - **Priority:** `P2`, unless I say otherwise (in MS the field is named `Priority - SRE`)
+   - **Sprint Goal:** the state the task should reach. `Go Live` for work that ships a change (the
+     usual value in MS); for an investigation, experiment or doc use the matching value, e.g.
+     `Inv. Complete`. Don't leave it at `No Goal`.
+   - **Sprint Goal Details:** one sentence with the end result that shows the goal is met, not the
+     steps, e.g. `All four artf clusters are listed and readable through the k8s MCP.` The schema
+     doesn't mark this field as required, but always fill it.
    Match the exact field and value names from the schema.
    If the schema call fails or comes back empty, retry it once; if it still fails, stop and tell me.
    Don't copy custom fields from another issue — existing issues carry stale values (Stage
-   `Complete`, Sprint Goal `Go Live`, an old Sprint) that are wrong for a new task.
+   `Complete`, an old Sprint, another task's goal details) that are wrong for a new task.
 2. Show me the summary, description, custom fields and target board, and wait for my approval.
 3. Only then call `create_issue`.
 4. Add the issue to the **Mowx - SRE Incoming** agile board (exact name; via the board/sprint
