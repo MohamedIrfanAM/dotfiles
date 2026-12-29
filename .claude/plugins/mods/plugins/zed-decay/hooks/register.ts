@@ -104,11 +104,8 @@ export const register: Register = on => {
     }
 
     try {
-      const set = await $.theme.set(LOOK)
-
-      if (!set.isDrawn) {
-        $.ui.log(`zed-decay: theme not drawn here (${set.reason})`)
-      }
+      // Often answers isDrawn: false, as the app attaches after session.start; the theme draws then.
+      await $.theme.set(LOOK)
     } catch (error) {
       // An older build that refuses `style`: keep the colors at least.
       $.ui.log(`zed-decay: ${String(error)}`)
