@@ -16,6 +16,8 @@ The list is in video order. The number is the mod's number in the video.
 8. **replay-theater**: `/replay` steps through the file edits Claude made in the last turn, one diff at a time. This is Anthropic's sample mod from [anthropics/claude-code-playground](https://github.com/anthropics/claude-code-playground/tree/main/claude-code/mods/replay-theater), shared under the Apache 2.0 license (see its `LICENSE`). We only added `/mods` switch support.
 9. **mods**: `/mods` opens a pane to turn each mod on or off. It also finds mods you installed from any other marketplace.
 
+Added separately, not part of the video set: **zed-decay** makes the desktop app look like Zed with the Decay theme. Install it with `/plugin install zed-decay@mods`.
+
 Tip: install mods with the steps below so they load in every chat. A mod that is only built inside one chat loads in that chat only.
 
 ## Install

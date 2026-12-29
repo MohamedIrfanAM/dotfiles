@@ -3,7 +3,7 @@
   "owner": {
     "name": "Team mods"
   },
-  "description": "Nine Claude Code mods for everyday knowledge work: prompt shaping, a task bar, a cache clock, handoffs, saved rules, side panes, screen-share hiding, an edit replay and a /mods switchboard",
+  "description": "Claude Code mods: a Zed-style theme, plus nine for everyday knowledge work: prompt shaping, a task bar, a cache clock, handoffs, saved rules, side panes, screen-share hiding, an edit replay and a /mods switchboard",
   "plugins": [
     {
       "name": "brain-dump",
@@ -58,6 +58,12 @@
       "source": "./plugins/screen-share",
       "description": "/screen-share draws emails, phone numbers, money amounts and names as shaded bars on screen for recording, while Claude still reads the real data",
       "version": "0.3.0"
+    },
+    {
+      "name": "zed-decay",
+      "source": "./plugins/zed-decay",
+      "description": "Makes the desktop app look like Zed with the Decay theme: Decay and Light Decay colors, mono UI text and Zed-style message cards",
+      "version": "0.1.0"
     }
   ]
 }
