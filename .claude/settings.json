@@ -1,4 +1,5 @@
 {
+  "autoMemoryDirectory": "~/Desktop/ctx/_memory",
   "attribution": {
     "commit": "",
     "pr": ""

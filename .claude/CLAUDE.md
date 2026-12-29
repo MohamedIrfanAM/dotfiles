@@ -23,3 +23,10 @@ Prefix MR titles with `[<region>][<component>]`, then a short description.
   - k8s changes: the app/service, e.g. `istio`, `envoy`, `liveramp`
 
 Examples: `[OR][GKE] Increase default node pool max size`, `[EU][istio] Bump sidecar memory limits`.
+
+## Project context
+
+- Working files that don't belong in a repo go in `~/Desktop/ctx/<project>/`.
+- For multi-session work, keep one memory per project: status, next steps, and the path to its ctx folder.
+- Never write secret values to memory or ctx.
+- Knowledge the team needs goes in the repo's `okf/`, not here.
