@@ -1,4 +1,8 @@
 {
+  "attribution": {
+    "commit": "",
+    "pr": ""
+  },
   "permissions": {
     "allow": [
       "Bash(kubectl rollout status *)",
@@ -107,14 +111,6 @@
       }
     ]
   },
-  "effortLevel": "high",
-  "autoUpdatesChannel": "latest",
-  "theme": "dark-ansi",
-  "editorMode": "vim",
-  "attribution": {
-    "commit": "",
-    "pr": ""
-  },
   "enabledPlugins": {
     "helper-desk@mods": true,
     "cache-clock@mods": true,
@@ -128,5 +124,10 @@
         "path": "/Users/irfan.m/dotfiles/.claude/plugins/mods"
       }
     }
-  }
+  },
+  "effortLevel": "high",
+  "autoUpdatesChannel": "latest",
+  "theme": "dark-ansi",
+  "editorMode": "vim",
+  "skipWorkflowUsageWarning": true
 }
