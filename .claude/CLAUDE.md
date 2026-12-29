@@ -28,5 +28,6 @@ Examples: `[OR][GKE] Increase default node pool max size`, `[EU][istio] Bump sid
 
 - Working files that don't belong in a repo go in `~/Desktop/ctx/<project>/`.
 - For multi-session work, keep one memory per project: status, next steps, and the path to its ctx folder.
+- When a plan is approved for multi-session work, save it as `~/Desktop/ctx/<project>/plan.md`. `~/.claude/plans` is deleted after 30 days.
 - Never write secret values to memory or ctx.
 - Knowledge the team needs goes in the repo's `okf/`, not here.
