@@ -1,5 +1,4 @@
 {
-  "autoMemoryDirectory": "~/Desktop/ctx/_memory",
   "attribution": {
     "commit": "",
     "pr": ""
@@ -116,7 +115,8 @@
     "helper-desk@mods": true,
     "cache-clock@mods": true,
     "chat-inventory@mods": true,
-    "mods@mods": true
+    "mods@mods": true,
+    "zed-decay@mods": true
   },
   "extraKnownMarketplaces": {
     "mods": {
@@ -128,7 +128,8 @@
   },
   "effortLevel": "high",
   "autoUpdatesChannel": "latest",
+  "autoMemoryDirectory": "~/Desktop/ctx/_memory",
+  "skipWorkflowUsageWarning": true,
   "theme": "dark-ansi",
-  "editorMode": "vim",
-  "skipWorkflowUsageWarning": true
+  "editorMode": "vim"
 }
